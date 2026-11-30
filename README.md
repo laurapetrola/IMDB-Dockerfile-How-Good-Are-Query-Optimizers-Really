@@ -19,7 +19,7 @@ These are the same data used in the original paper (*"A Resource-Aware Deep Cost
 
 ### Prerequisites
 - [Docker](https://www.docker.com/) installed
-- ~10GB of free disk space (~4.8GB for the CSVs + ~5GB for the Docker image with the populated database)
+- ~15GB of free disk space (~4.8GB for the CSVs + ~9.5GB for the populated PostgreSQL volume)
 
 ### 0. Download the data
 
@@ -35,19 +35,43 @@ cd ..
 
 ### 1. Build the image
 
+PostgreSQL 16 with the `pg_hint_plan` and `hypopg` extensions:
+
 ```bash
 docker build -t imdb-postgres .
 ```
 
-> The first run takes a few minutes — PostgreSQL creates the tables and imports all CSVs during the build.
+The CSVs are **not** copied into the image; they are bind-mounted at run time (next step).
+For PostgreSQL 15 instead, add `--build-arg PG_MAJOR=15`.
 
 ### 2. Start the container
+
+Run this from the repository root (the `data/` bind mount uses `$PWD`):
 
 ```bash
 docker run -d \
   --name imdb \
   -p 5436:5432 \
-  imdb-postgres
+  -v imdb-pgdata:/var/lib/postgresql/data \
+  -v "$PWD/data:/data:ro" \
+  imdb-postgres \
+  postgres -c shared_preload_libraries=pg_hint_plan
+```
+
+On the **first** start, PostgreSQL creates the schema, imports all CSVs, builds the indexes
+and runs `ANALYZE`. This takes several minutes; follow it with `docker logs -f imdb` and wait
+for `PostgreSQL init process complete; ready for start up.`
+
+- `shared_preload_libraries=pg_hint_plan` is required: without it, hint comments are
+  silently ignored even though the extension exists. (The image's default `CMD` sets it
+  too; it is spelled out here so the requirement is visible.)
+- The data lives in the named volume `imdb-pgdata`. Init scripts only run when it is empty,
+  so to re-import from scratch: `docker rm -f imdb && docker volume rm imdb-pgdata`.
+
+Check that the hints are active:
+
+```bash
+docker exec imdb psql -U postgres -d imdb -c "SHOW pg_hint_plan.enable_hint;"   # -> on
 ```
 
 ### 3. Connect to the database

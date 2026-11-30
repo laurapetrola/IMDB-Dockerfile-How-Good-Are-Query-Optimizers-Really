@@ -1,0 +1,5 @@
+# Applies only to `Dockerfile` (BuildKit picks <Dockerfile-name>.dockerignore first).
+# The PostgreSQL image bind-mounts the CSVs at run time, so sending ~4.8GB of data/ to the
+# build daemon would be pure waste. Dockerfile.mysql still COPYs data/ and is unaffected.
+data/
+.git/
